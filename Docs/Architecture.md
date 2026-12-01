@@ -86,8 +86,8 @@ End-to-end telemetry has been validated against the production Caribou Hub on a 
 | [`src/CSU.py`](../src/CSU.py) | Process entry point. Constructs `Data`, spawns four daemon threads, traps SIGTERM/SIGINT. Reads `LOG_LEVEL`, `DRONE_ID` env. |
 | [`src/Data.py`](../src/Data.py) | Shared in-process state: `tlock` + three structured dicts (`MAVLinkPacket`, `BMSArms`, `ESCArms`). Shape matches the Hub's telemetry §4 so HubLink passes through with minimal translation. |
 | [`src/MAVLink.py`](../src/MAVLink.py) | MAVSDK client. 8 parallel collectors (attitude, position, GPS, battery, in_air, flight_mode, velocity, heading) writing into `Data.MAVLinkPacket`. Env: `MAVLINK_URL`, `UPDATE_RATE_HZ`. |
-| [`src/Hobbywing.py`](../src/Hobbywing.py) | DroneCAN `esc.Status` listener on `can0`. Bridge node ID 113. Source-node-id → arm-id mapping (default 20→1 … 25→6). Writes `Data.ESCArms` including `motor_temperature_c`. Env: `ESC_CAN_INTERFACE`, `ESC_BRIDGE_NODE_ID`, `ESC_NODE_IDS`. |
-| [`src/TattuBMS.py`](../src/TattuBMS.py) | DroneCAN `BatteryInfo` listener on `can1`. Bridge node ID 112. Source-node-id → arm-id mapping (default 10→1 … 15→6). Writes `Data.BMSArms`. Env: `BMS_CAN_INTERFACE`, `BMS_BRIDGE_NODE_ID`, `BMS_NODE_IDS`. |
+| [`src/Hobbywing.py`](../src/Hobbywing.py) | DroneCAN `esc.Status` listener on `can0`. Bridge node ID 113, advertised `MODE_OPERATIONAL` (refused if it collides with an ESC ID). Source-node-id → arm-id mapping (default 20→1 … 25→6). Writes `Data.ESCArms` including `motor_temperature_c`. Env: `ESC_CAN_INTERFACE`, `ESC_BRIDGE_NODE_ID`, `ESC_NODE_IDS`. |
+| [`src/TattuBMS.py`](../src/TattuBMS.py) | DroneCAN `BatteryInfo` listener on `can1`. Bridge node ID 112, advertised `MODE_OPERATIONAL` (refused if it collides with a BMS ID). Source-node-id → arm-id mapping (default 10→1 … 15→6). Writes `Data.BMSArms`. Env: `BMS_CAN_INTERFACE`, `BMS_BRIDGE_NODE_ID`, `BMS_NODE_IDS`. |
 | [`src/HubLink.py`](../src/HubLink.py) | WebSocket server on `:8765` (`caribou.stream.v1`). Bearer-key auth, 10 Hz telemetry, single-writer control lease, capability manifest. Env: `STREAM_HOST`, `STREAM_PORT`, `API_KEY`, `UPDATE_RATE_HZ`, `LEASE_TTL_MS`, `DRONE_ID`. |
 
 ## Network Architecture
@@ -174,6 +174,10 @@ Key wire-vs-UI alignments to be aware of:
 | `arms[].bms.{voltage_v, current_a, temperature_c, soc_pct}` | Per-arm SoC / temp / V/I in `HexStructuralView` via `toArmData` | ✓ |
 | `arms[].esc.{rpm, voltage_v, current_a, temperature_c, motor_temp_c}` | Per-arm RPM / ESC temp / motor temp / V/A in `HexStructuralView` via `toArmData` | ✓ (`motor_temp_c` added here as of June 2026 — earlier HubLink builds dropped it) |
 | `battery_uavcan.*` | Declared in `TelemetryMessage` for legacy reasons; used only as fallback inside `derivedArmData()` (demo data). HubLink does not emit it; UI rendering is unaffected. | Soft gap |
+
+### DroneCAN bridge node mode
+
+Both bridges join their bus as active DroneCAN nodes (112 on `can1`, 113 on `can0`). PyDroneCAN advertises `MODE_INITIALIZATION` unless told otherwise, and ArduPilot's DroneCAN DNA server reports any node that is not OPERATIONAL with health OK as unhealthy (`PreArm: DroneCAN: Node 112 unhealthy!`), which blocks arming whenever the Pixhawk shares the bus. Both nodes are therefore created with `mode=MODE_OPERATIONAL`. This is the same fix applied to the Hub's `telemetry_forwarder.py` (Arrow-air/project-quiver#285).
 
 ## Open Questions
 

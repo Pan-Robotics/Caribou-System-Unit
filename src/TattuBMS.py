@@ -51,6 +51,21 @@ DEFAULT_BMS_NODE_IDS = {
 }
 
 
+def _operational_mode() -> int:
+    """NodeStatus MODE_OPERATIONAL (0).
+
+    PyDroneCAN advertises MODE_INITIALIZATION unless told otherwise, and
+    ArduPilot's DroneCAN DNA server treats any node that is not OPERATIONAL
+    with health OK as unhealthy: "PreArm: DroneCAN: Node <id> unhealthy!"
+    blocks arming whenever the FC shares this bus. (Same fix as Caribou Hub
+    telemetry_forwarder.py / Arrow-air/project-quiver#285.)
+    """
+    try:
+        return dronecan.uavcan.protocol.NodeStatus().MODE_OPERATIONAL
+    except Exception:
+        return 0
+
+
 def _parse_node_id_map(spec: str) -> dict[int, int]:
     """Parse 'node:arm,node:arm,...' env strings into a mapping dict."""
     mapping: dict[int, int] = {}
@@ -109,13 +124,24 @@ class TattuBMS:
             self.can_interface, self.bridge_node_id, self.bms_node_ids,
         )
 
+        if not 1 <= self.bridge_node_id <= 127 or self.bridge_node_id in self.bms_node_ids:
+            log.error(
+                "Bridge node ID %d is invalid or collides with a BMS node ID (%s) - BMS worker exiting",
+                self.bridge_node_id, sorted(self.bms_node_ids),
+            )
+            return
+
         try:
             driver = SocketCAN(self.can_interface)
         except Exception:
             log.exception("Failed to open SocketCAN(%s) — BMS worker exiting", self.can_interface)
             return
 
-        node = dronecan.node.Node(driver, node_id=self.bridge_node_id)
+        # Must advertise OPERATIONAL or the FC fails its DroneCAN prearm check
+        # for this node (see _operational_mode).
+        node = dronecan.node.Node(
+            driver, node_id=self.bridge_node_id, mode=_operational_mode()
+        )
         info = dronecan.uavcan.protocol.GetNodeInfo.Response()
         info.name = "caribou_system_unit_bms"
         info.software_version.major = 1
