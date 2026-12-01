@@ -1,0 +1,28 @@
+# Line endings are LF everywhere, on every platform, regardless of a
+# developer's core.autocrlf. This is load-bearing, not cosmetic: these scripts
+# run on the CM5, and a CRLF shell script, Python shebang or systemd unit
+# copied over from a Windows checkout fails there on '\r'.
+* text=auto eol=lf
+
+# Windows-only scripts: cmd.exe needs CRLF for reliable label/goto parsing.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Binary assets (explicit, so text=auto never guesses wrong).
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.pdf binary
+*.docx binary
+*.xlsx binary
+*.zip binary
+*.gz binary
+*.bin binary
+*.BIN binary
+*.abin binary
+*.apj binary
+*.prt.* binary
+*.asm.* binary
+Test/2-CH-CAN-HAT-Demo/wiringPi/receive/can_receive binary
+Test/2-CH-CAN-HAT-Demo/wiringPi/send/can_send binary
